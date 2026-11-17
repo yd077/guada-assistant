@@ -370,22 +370,19 @@ function ProfileEditor({
         </div>
 
         <div className="grid gap-5 md:grid-cols-2">
-          <div>
-            <Label>URL avatar</Label>
-            <Input
-              value={form.avatar_url}
-              onChange={(e) => setForm((f) => ({ ...f, avatar_url: e.target.value }))}
-              placeholder="https://…"
-            />
-          </div>
-          <div>
-            <Label>URL photo de couverture</Label>
-            <Input
-              value={form.cover_url}
-              onChange={(e) => setForm((f) => ({ ...f, cover_url: e.target.value }))}
-              placeholder="https://…"
-            />
-          </div>
+          <ImageUploadField
+            label="Photo de profil"
+            userId={artisan.user_id}
+            value={form.avatar_url}
+            onChange={(url) => setForm((f) => ({ ...f, avatar_url: url }))}
+            round
+          />
+          <ImageUploadField
+            label="Photo de couverture"
+            userId={artisan.user_id}
+            value={form.cover_url}
+            onChange={(url) => setForm((f) => ({ ...f, cover_url: url }))}
+          />
         </div>
 
         <div>
@@ -654,5 +651,83 @@ function StatusBadge({ status }: { status: string }) {
     >
       {s.icon} {s.label}
     </span>
+  );
+}
+
+/* ────────────────────────── import d'image ────────────────────────── */
+function ImageUploadField({
+  label,
+  userId,
+  value,
+  onChange,
+  round,
+}: {
+  label: string;
+  userId: string;
+  value: string;
+  onChange: (url: string) => void;
+  round?: boolean;
+}) {
+  const [uploading, setUploading] = useState(false);
+  const handle = async (file: File) => {
+    if (!file.type.startsWith("image/")) {
+      toast.error("Choisissez une image (JPG, PNG, WebP).");
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      toast.error("Image trop lourde (5 Mo maximum).");
+      return;
+    }
+    setUploading(true);
+    const ext = file.name.split(".").pop() ?? "jpg";
+    const path = `${userId}/${crypto.randomUUID()}.${ext}`;
+    const { error } = await supabase.storage
+      .from("artisan-media")
+      .upload(path, file, { contentType: file.type });
+    setUploading(false);
+    if (error) {
+      toast.error(error.message);
+      return;
+    }
+    const { data } = supabase.storage.from("artisan-media").getPublicUrl(path);
+    onChange(data.publicUrl);
+    toast.success("Image importée — pensez à enregistrer");
+  };
+  return (
+    <div>
+      <Label>{label}</Label>
+      <div className="flex items-center gap-3">
+        <div
+          className={`h-16 shrink-0 overflow-hidden border border-input bg-muted ${round ? "w-16 rounded-full" : "w-28 rounded-lg"}`}
+        >
+          {value ? <img src={value} alt={label} className="h-full w-full object-cover" /> : null}
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <label className="inline-flex min-h-11 cursor-pointer items-center rounded-lg border border-input bg-background px-3 text-sm font-medium hover:bg-muted">
+            {uploading ? "Import…" : value ? "Changer" : "Importer une image"}
+            <input
+              type="file"
+              accept="image/*"
+              className="sr-only"
+              disabled={uploading}
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                if (f) void handle(f);
+                e.target.value = "";
+              }}
+            />
+          </label>
+          {value ? (
+            <button
+              type="button"
+              onClick={() => onChange("")}
+              className="min-h-11 rounded-lg px-3 text-sm text-muted-foreground hover:text-foreground"
+            >
+              Retirer
+            </button>
+          ) : null}
+        </div>
+      </div>
+    </div>
   );
 }
