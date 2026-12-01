@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import type { Session, User } from "@supabase/supabase-js";
 import { supabase } from "@/integrations/supabase/client";
+import { notifyOAuthSignup } from "@/lib/signup-notify.functions";
 
 export type AppRole = "client" | "artisan" | "admin";
 
@@ -12,7 +13,12 @@ export function useAuth() {
 
   useEffect(() => {
     // 1. Listener AVANT getSession (évite la race condition)
-    const { data: sub } = supabase.auth.onAuthStateChange((_event, sess) => {
+    const { data: sub } = supabase.auth.onAuthStateChange((event, sess) => {
+      if (event === "SIGNED_IN" && sess?.user && sess.user.app_metadata?.provider !== "email" && !sess.user.app_metadata?.signup_notified) {
+        setTimeout(() => {
+          notifyOAuthSignup().catch(() => {});
+        }, 0);
+      }
       setSession(sess);
       setUser(sess?.user ?? null);
       if (!sess?.user) {
