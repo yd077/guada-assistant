@@ -9,6 +9,10 @@ import { fileURLToPath } from "node:url";
 import { projectBackendPublicConfig } from './src/integrations/project-backend/public-config';
 
 export default defineConfig({
+  // Self-hosting (Hostinger): `npm run build:hostinger` builds a Node server in .output/
+  nitro: process.env['DEPLOY_TARGET'] === 'node'
+    ? { preset: 'node-server', output: { dir: '.output' } }
+    : undefined,
   vite: {
     define: {
       'import.meta.env.VITE_PROJECT_BACKEND_URL': JSON.stringify(process.env['PROJECT_SUPABASE_URL'] || projectBackendPublicConfig.url),
