@@ -59,15 +59,6 @@ export const signUpWithoutEmailConfirmation = createServerFn({ method: "POST" })
         .upsert({ user_id: userId, role: "admin" }, { onConflict: "user_id,role" });
     }
 
-    try {
-      const { sendSignupNotification } = await import("./signup-notify.server");
-      await sendSignupNotification([
-        { email: data.email, fullName: data.fullName, phone: data.phone, role: data.role, createdAt: new Date() },
-      ]);
-    } catch (e) {
-      console.error("[signup-notify] échec envoi", e);
-    }
-
     return { ok: true as const, role: data.role };
   });
 

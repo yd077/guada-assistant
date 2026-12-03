@@ -20,32 +20,6 @@ function originFromRequest(): string {
   }
 }
 
-
-/** Récupère la fiche artisan, ou en crée une minimale si l'utilisateur a le rôle artisan. */
-async function ensureArtisan(userId: string, claims: Record<string, unknown> | undefined) {
-  const sel = "id, email, first_name, last_name, status";
-  const { data: existing } = await supabaseAdmin
-    .from("artisans").select(sel).eq("user_id", userId).maybeSingle();
-  if (existing) return existing;
-  const { data: role } = await supabaseAdmin
-    .from("user_roles").select("role").eq("user_id", userId).eq("role", "artisan").maybeSingle();
-  if (!role) return null;
-  const { data: profile } = await supabaseAdmin
-    .from("profiles").select("full_name").eq("id", userId).maybeSingle();
-  const email = typeof claims?.email === "string" ? claims.email : null;
-  const name = profile?.full_name || email?.split("@")[0] || "Artisan";
-  const { data: created, error } = await supabaseAdmin
-    .from("artisans")
-    .insert({ user_id: userId, name, specialty: "À compléter", location: "Guadeloupe", email } as never)
-    .select(sel)
-    .single();
-  if (error) {
-    console.error("ensureArtisan", error);
-    return null;
-  }
-  return created;
-}
-
 /** Crée une session Checkout Stripe pour un pack de crédits. */
 export const createPackCheckoutSession = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
@@ -58,7 +32,11 @@ export const createPackCheckoutSession = createServerFn({ method: "POST" })
     const { userId } = context;
 
     // 1. L'artisan correspondant à l'utilisateur
-    const artisan = await ensureArtisan(userId, context.claims as Record<string, unknown>);
+    const { data: artisan } = await supabaseAdmin
+      .from("artisans")
+      .select("id, email, first_name, last_name, status")
+      .eq("user_id", userId)
+      .maybeSingle();
     if (!artisan) return { url: null, error: "Aucune fiche artisan associée à ce compte." };
 
     // 1bis. Option admin : achat autorisé avant validation de la fiche ?
@@ -137,7 +115,11 @@ export const createSubscriptionCheckoutSession = createServerFn({ method: "POST"
   .handler(async ({ data, context }) => {
     const { userId } = context;
 
-    const artisan = await ensureArtisan(userId, context.claims as Record<string, unknown>);
+    const { data: artisan } = await supabaseAdmin
+      .from("artisans")
+      .select("id, email")
+      .eq("user_id", userId)
+      .maybeSingle();
     if (!artisan) return { url: null, error: "Aucune fiche artisan associée à ce compte." };
 
     const { data: plan } = await supabaseAdmin

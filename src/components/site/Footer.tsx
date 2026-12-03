@@ -122,7 +122,7 @@ export function Footer() {
         </div>
 
         <div className="mt-12 flex flex-col items-center justify-between gap-4 border-t border-white/10 pt-6 text-xs text-white/50 md:flex-row">
-          <p>© {new Date().getFullYear()} Devis Connect — L'excellence du chantier en Guadeloupe.</p>
+          <p suppressHydrationWarning>© {new Date().getFullYear()} Devis Connect — L'excellence du chantier en Guadeloupe.</p>
           <div className="flex flex-wrap gap-6">
             <Link to="/mentions-legales" className="hover:text-white">Mentions légales</Link>
             <Link to="/confidentialite" className="hover:text-white">Confidentialité</Link>

@@ -70,7 +70,7 @@ export function LegalLayout({
           </Reveal>
         )}
 
-        <p className="mt-10 text-center text-xs text-muted-foreground">
+        <p className="mt-10 text-center text-xs text-muted-foreground" suppressHydrationWarning>
           Dernière mise à jour : {new Date().toLocaleDateString("fr-FR", { month: "long", year: "numeric" })}
         </p>
       </main>

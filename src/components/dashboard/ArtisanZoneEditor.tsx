@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { Reveal } from "@/components/site/Reveal";
@@ -29,6 +29,13 @@ export function ArtisanZoneEditor({
   const [address, setAddress] = useState<string>(initialAddress ?? "");
   const [searching, setSearching] = useState(false);
   const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    setLat(initialLat);
+    setLng(initialLng);
+    setRadius(initialRadiusKm || 20);
+    setAddress(initialAddress ?? "");
+  }, [artisanId, initialLat, initialLng, initialRadiusKm, initialAddress]);
 
 
   const handleGeocode = async () => {
