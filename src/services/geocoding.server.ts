@@ -1,183 +1,127 @@
 /**
- * Server-side geocoding via Google Maps Platform Geocoding API.
- * Docs: https://developers.google.com/maps/documentation/geocoding?utm_campaign=gmp_mcp_codeassist_v1_aistudio
- *
- * Biased to Guadeloupe (region GP, French language).
+ * Géocodage gratuit côté serveur via la Base Adresse Nationale (BAN — api-adresse.data.gouv.fr),
+ * filtré strictement sur l'archipel de la Guadeloupe (département 971).
  */
 
-const GMP_SOLUTION_ID = "gmp_mcp_codeassist_v1_aistudio";
+import {
+  findNearestCommune,
+  matchCommuneFromText,
+} from "@/data/guadeloupeMap";
 
-// Guadeloupe bounding box for viewport biasing
+const BAN_SEARCH_URL = "https://api-adresse.data.gouv.fr/search/";
+
+// Bounding box de l'archipel de la Guadeloupe (exclut Saint-Martin / Saint-Barthélemy au nord)
 const GP_BOUNDS = {
-  lowLat: "15.80",
-  lowLng: "-61.85",
-  highLat: "16.55",
-  highLng: "-61.00",
+  minLat: 15.75,
+  maxLat: 16.58,
+  minLng: -61.9,
+  maxLng: -60.9,
 };
 
-export type GeocodeHit = {
+export type BanAddressHit = {
+  id: string;
+  label: string;
+  city: string;
+  postcode: string;
   lat: number;
   lng: number;
-  displayName: string;
-  placeId?: string;
+  communeSlug: string;
+  communeName: string;
 };
 
-export class GeocodeQuotaError extends Error {
-  constructor(message = "Quota Google Maps Platform atteint") {
-    super(message);
-    this.name = "GeocodeQuotaError";
-  }
-}
+type BanApiResponse = {
+  features?: Array<{
+    geometry?: {
+      coordinates?: [number, number];
+    };
+    properties?: {
+      id?: string;
+      label?: string;
+      name?: string;
+      city?: string;
+      postcode?: string;
+      context?: string;
+      score?: number;
+    };
+  }>;
+};
 
-function getServerMapsApiKey(): string | undefined {
-  const key =
-    process.env.GOOGLE_MAPS_API_KEY || process.env.VITE_GOOGLE_MAPS_API_KEY;
-  return key && key.trim().length > 0 ? key.trim() : undefined;
+function isInGuadeloupeArchipelago(lat: number, lng: number): boolean {
+  return (
+    lat >= GP_BOUNDS.minLat &&
+    lat <= GP_BOUNDS.maxLat &&
+    lng >= GP_BOUNDS.minLng &&
+    lng <= GP_BOUNDS.maxLng
+  );
 }
 
 /**
- * Forward geocoding using Geocoding API v4, with fallback to Geocoding REST JSON endpoint.
+ * Recherche des adresses en Guadeloupe via l'API gouvernementale BAN (gratuite, sans clé).
  */
-export async function googleGeocode(query: string): Promise<GeocodeHit | null> {
-  const apiKey = getServerMapsApiKey();
-  if (!apiKey) {
-    throw new Error("Clé API Google Maps manquante côté serveur");
-  }
+export async function searchBanGuadeloupe(
+  query: string,
+  limit = 6,
+): Promise<BanAddressHit[]> {
+  const cleaned = query.trim();
+  if (cleaned.length < 2) return [];
 
-  // 1) Try Geocoding API v4 (recommended modern endpoint)
-  const encodedAddress = encodeURIComponent(query.trim());
-  const v4Params = new URLSearchParams({
-    regionCode: "gp",
-    languageCode: "fr",
-    "locationBias.rectangle.low.latitude": GP_BOUNDS.lowLat,
-    "locationBias.rectangle.low.longitude": GP_BOUNDS.lowLng,
-    "locationBias.rectangle.high.latitude": GP_BOUNDS.highLat,
-    "locationBias.rectangle.high.longitude": GP_BOUNDS.highLng,
+  const params = new URLSearchParams({
+    q: cleaned,
+    limit: String(Math.min(12, Math.max(limit * 2, 8))),
+    lat: "16.24",
+    lon: "-61.53",
   });
+
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 5000);
 
   try {
-    const v4Res = await fetch(
-      `https://geocode.googleapis.com/v4/geocode/address/${encodedAddress}?${v4Params}`,
-      {
-        method: "GET",
-        headers: {
-          "Content-Type": "application/json",
-          "X-Goog-Api-Key": apiKey,
-          "X-Goog-FieldMask": "results.placeId,results.location,results.formattedAddress",
-          "X-Goog-Maps-Solution-ID": GMP_SOLUTION_ID,
-        },
-      },
-    );
-
-    if (v4Res.status === 429) {
-      throw new GeocodeQuotaError();
-    }
-
-    if (v4Res.ok) {
-      const v4Data = (await v4Res.json()) as {
-        error?: { status?: string; message?: string };
-        results?: Array<{
-          placeId?: string;
-          formattedAddress?: string;
-          location?: { latitude?: number; longitude?: number };
-        }>;
-      };
-
-      if (v4Data.error?.status === "RESOURCE_EXHAUSTED") {
-        throw new GeocodeQuotaError(v4Data.error.message);
-      }
-
-      const hit = v4Data.results?.[0];
-      if (
-        hit?.location &&
-        typeof hit.location.latitude === "number" &&
-        typeof hit.location.longitude === "number"
-      ) {
-        return {
-          lat: hit.location.latitude,
-          lng: hit.location.longitude,
-          displayName: hit.formattedAddress ?? query,
-          placeId: hit.placeId,
-        };
-      }
-
-      if (Array.isArray(v4Data.results) && v4Data.results.length === 0) {
-        return null;
-      }
-    } else {
-      const errBody = await v4Res.text();
-      if (errBody.includes("RESOURCE_EXHAUSTED")) {
-        throw new GeocodeQuotaError();
-      }
-    }
-  } catch (err) {
-    if (err instanceof GeocodeQuotaError) throw err;
-    // Fall through to Geocoding REST JSON endpoint below
-  }
-
-  // 2) Fallback: Geocoding REST JSON endpoint
-  const params = new URLSearchParams({
-    address: query.trim(),
-    components: "country:GP",
-    bounds: `${GP_BOUNDS.lowLat},${GP_BOUNDS.lowLng}|${GP_BOUNDS.highLat},${GP_BOUNDS.highLng}`,
-    region: "gp",
-    language: "fr",
-    key: apiKey,
-  });
-
-  const res = await fetch(
-    `https://maps.googleapis.com/maps/api/geocode/json?${params}`,
-    {
+    const res = await fetch(`${BAN_SEARCH_URL}?${params.toString()}`, {
+      method: "GET",
       headers: {
-        "X-Goog-Maps-Solution-ID": GMP_SOLUTION_ID,
+        Accept: "application/json",
       },
-    },
-  );
+      signal: controller.signal,
+    });
 
-  if (res.status === 429) {
-    throw new GeocodeQuotaError();
-  }
-
-  if (!res.ok) {
-    const body = await res.text();
-    if (body.includes("RESOURCE_EXHAUSTED") || body.includes("OVER_QUERY_LIMIT")) {
-      throw new GeocodeQuotaError();
+    if (!res.ok) {
+      throw new Error(`API BAN indisponible (${res.status})`);
     }
-    throw new Error(`Géocodage indisponible (${res.status})`);
+
+    const payload = (await res.json()) as BanApiResponse;
+    const features = payload.features ?? [];
+    const results: BanAddressHit[] = [];
+
+    for (const feature of features) {
+      const coords = feature.geometry?.coordinates;
+      const props = feature.properties;
+      if (!coords || coords.length < 2 || !props?.label) continue;
+
+      const [lng, lat] = coords;
+      if (typeof lat !== "number" || typeof lng !== "number") continue;
+      if (!isInGuadeloupeArchipelago(lat, lng)) continue;
+
+      const matchedCommune =
+        (props.city ? matchCommuneFromText(props.city) : null) ??
+        matchCommuneFromText(props.label) ??
+        findNearestCommune(lat, lng);
+
+      results.push({
+        id: props.id ?? `${lat},${lng}`,
+        label: props.label,
+        city: props.city ?? matchedCommune.name,
+        postcode: props.postcode ?? "",
+        lat,
+        lng,
+        communeSlug: matchedCommune.slug,
+        communeName: matchedCommune.name,
+      });
+
+      if (results.length >= limit) break;
+    }
+
+    return results;
+  } finally {
+    clearTimeout(timeout);
   }
-
-  const data = (await res.json()) as {
-    status?: string;
-    error_message?: string;
-    results?: Array<{
-      place_id?: string;
-      formatted_address?: string;
-      geometry?: { location?: { lat?: number; lng?: number } };
-    }>;
-  };
-
-  if (data.status === "OVER_QUERY_LIMIT" || data.status === "OVER_DAILY_LIMIT") {
-    throw new GeocodeQuotaError(data.error_message);
-  }
-
-  if (data.status === "ZERO_RESULTS" || !data.results?.length) {
-    return null;
-  }
-
-  if (data.status !== "OK") {
-    throw new Error(data.error_message ?? `Géocodage échoué (${data.status ?? "inconnu"})`);
-  }
-
-  const hit = data.results?.[0];
-  const loc = hit?.geometry?.location;
-  if (!hit || typeof loc?.lat !== "number" || typeof loc?.lng !== "number") {
-    return null;
-  }
-
-  return {
-    lat: loc.lat,
-    lng: loc.lng,
-    displayName: hit.formatted_address ?? query,
-    placeId: hit.place_id,
-  };
 }
