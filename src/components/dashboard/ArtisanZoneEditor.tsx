@@ -1,17 +1,8 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { Reveal } from "@/components/site/Reveal";
-import {
-  Check,
-  Loader2,
-  MapPin,
-  Minus,
-  Save,
-  Search,
-  Trash2,
-  X,
-} from "lucide-react";
+import { Check, Loader2, Minus, Save, Trash2, X } from "lucide-react";
 import { COMMUNES_LIST, COMMUNE_BY_SLUG } from "@/data/communes";
 import {
   GUADELOUPE_ISLANDS,
@@ -20,15 +11,7 @@ import {
   parseSelectedCommunes,
   type IslandId,
 } from "@/data/guadeloupeMap";
-import {
-  searchBanAddresses,
-  searchLocalCommunes,
-  type AddressSuggestion,
-} from "@/services/geocoding";
-import {
-  GuadeloupeZoneMap,
-  type LocatedAddressPin,
-} from "@/components/dashboard/GuadeloupeZoneMap";
+import { GuadeloupeZoneMap } from "@/components/dashboard/GuadeloupeZoneMap";
 
 type Props = {
   artisanId: string;
@@ -49,77 +32,13 @@ export function ArtisanZoneEditor({
   const [selectedSlugs, setSelectedSlugs] = useState<string[]>(() =>
     parseSelectedCommunes(initialAddress, initialLat, initialLng),
   );
-  const [query, setQuery] = useState("");
-  const [banResults, setBanResults] = useState<AddressSuggestion[]>([]);
-  const [searchingBan, setSearchingBan] = useState(false);
-  const [dropdownOpen, setDropdownOpen] = useState(false);
-  const [highlightedSlug, setHighlightedSlug] = useState<string | null>(null);
-  const [locatedAddress, setLocatedAddress] = useState<LocatedAddressPin | null>(null);
   const [saving, setSaving] = useState(false);
-
-  const searchContainerRef = useRef<HTMLDivElement>(null);
-  const highlightTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     setSelectedSlugs(parseSelectedCommunes(initialAddress, initialLat, initialLng));
   }, [artisanId, initialAddress, initialLat, initialLng]);
 
-  useEffect(() => {
-    const handleClickOutside = (event: MouseEvent) => {
-      if (
-        searchContainerRef.current &&
-        !searchContainerRef.current.contains(event.target as Node)
-      ) {
-        setDropdownOpen(false);
-      }
-    };
-    document.addEventListener("mousedown", handleClickOutside);
-    return () => document.removeEventListener("mousedown", handleClickOutside);
-  }, []);
-
-  useEffect(() => {
-    return () => {
-      if (highlightTimerRef.current) clearTimeout(highlightTimerRef.current);
-    };
-  }, []);
-
-  const localResults = useMemo(() => searchLocalCommunes(query, 6), [query]);
-
-  // Recherche BAN gouvernementale (gratuite) déclenchée après courte pause dès 3 caractères
-  useEffect(() => {
-    const trimmed = query.trim();
-    if (trimmed.length < 3) {
-      setBanResults([]);
-      setSearchingBan(false);
-      return;
-    }
-
-    let cancelled = false;
-    setSearchingBan(true);
-
-    const timer = setTimeout(async () => {
-      const hits = await searchBanAddresses(trimmed, 5);
-      if (!cancelled) {
-        setBanResults(hits);
-        setSearchingBan(false);
-      }
-    }, 260);
-
-    return () => {
-      cancelled = true;
-      clearTimeout(timer);
-    };
-  }, [query]);
-
   const selectedSet = useMemo(() => new Set(selectedSlugs), [selectedSlugs]);
-
-  const flashHighlight = (slug: string) => {
-    setHighlightedSlug(slug);
-    if (highlightTimerRef.current) clearTimeout(highlightTimerRef.current);
-    highlightTimerRef.current = setTimeout(() => {
-      setHighlightedSlug((prev) => (prev === slug ? null : prev));
-    }, 4500);
-  };
 
   const handleToggleCommune = (slug: string) => {
     setSelectedSlugs((prev) =>
@@ -148,70 +67,6 @@ export function ArtisanZoneEditor({
 
   const handleClearAll = () => {
     setSelectedSlugs([]);
-    setLocatedAddress(null);
-    setHighlightedSlug(null);
-  };
-
-  const handlePickSuggestion = (item: AddressSuggestion) => {
-    const alreadySelected = selectedSet.has(item.communeSlug);
-    if (!alreadySelected) {
-      setSelectedSlugs((prev) => [...prev, item.communeSlug]);
-    }
-    flashHighlight(item.communeSlug);
-
-    if (item.source === "ban") {
-      setLocatedAddress({
-        label: item.label,
-        communeSlug: item.communeSlug,
-        communeName: item.communeName,
-        lat: item.lat,
-        lng: item.lng,
-      });
-    } else {
-      setLocatedAddress(null);
-    }
-
-    setQuery("");
-    setDropdownOpen(false);
-    toast.success(
-      alreadySelected
-        ? `${item.communeName} localisée sur la carte`
-        : `${item.communeName} ajoutée à votre zone`,
-    );
-  };
-
-  const combinedSuggestions = useMemo(() => {
-    const seen = new Set<string>();
-    const out: AddressSuggestion[] = [];
-    for (const item of localResults) {
-      seen.add(item.id);
-      out.push(item);
-    }
-    for (const item of banResults) {
-      if (!seen.has(item.id)) {
-        out.push(item);
-      }
-    }
-    return out;
-  }, [localResults, banResults]);
-
-  const handleSearchSubmit = async () => {
-    const trimmed = query.trim();
-    if (!trimmed) return;
-
-    if (combinedSuggestions.length > 0) {
-      handlePickSuggestion(combinedSuggestions[0]);
-      return;
-    }
-
-    setSearchingBan(true);
-    const hits = await searchBanAddresses(trimmed, 1);
-    setSearchingBan(false);
-    if (hits.length > 0) {
-      handlePickSuggestion(hits[0]);
-    } else {
-      toast.error("Aucune commune ou adresse trouvée en Guadeloupe.");
-    }
   };
 
   const groupedSelection = useMemo(() => {
@@ -257,7 +112,7 @@ export function ArtisanZoneEditor({
         <div>
           <h2 className="font-serif text-2xl">Ma zone d'intervention</h2>
           <p className="mt-1 text-sm text-muted-foreground">
-            Localisez et sélectionnez directement vos communes ou vos îles sur la carte de Guadeloupe.
+            Sélectionnez directement vos communes sur la carte ou choisissez une île complète.
           </p>
         </div>
         <p className="text-sm font-semibold tabular-nums text-emerald">
@@ -266,120 +121,11 @@ export function ArtisanZoneEditor({
       </div>
 
       <div className="mt-4 space-y-5 rounded-2xl border border-border bg-card p-5 shadow-card sm:p-6">
-        {/* Barre de recherche : 32 communes locales + API BAN 971 */}
-        <div ref={searchContainerRef} className="relative">
-          <label
-            htmlFor="zone-search-input"
-            className="mb-1.5 block text-xs font-medium uppercase tracking-wider text-muted-foreground"
-          >
-            Rechercher une commune ou une adresse en Guadeloupe
-          </label>
-          <div className="flex flex-col gap-2 sm:flex-row">
-            <div className="relative flex-1">
-              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-              <input
-                id="zone-search-input"
-                type="text"
-                value={query}
-                onFocus={() => setDropdownOpen(true)}
-                onChange={(e) => {
-                  setQuery(e.target.value);
-                  setDropdownOpen(true);
-                }}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") {
-                    e.preventDefault();
-                    handleSearchSubmit();
-                  } else if (e.key === "Escape") {
-                    setDropdownOpen(false);
-                  }
-                }}
-                placeholder="ex. Le Gosier, Deshaies, 12 rue Schœlcher Pointe-à-Pitre…"
-                className="w-full rounded-lg border border-input bg-background py-2.5 pl-9 pr-9 text-sm outline-none transition focus:border-emerald"
-              />
-              {query && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setQuery("");
-                    setBanResults([]);
-                  }}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded p-1 text-muted-foreground hover:text-foreground"
-                  aria-label="Effacer la recherche"
-                >
-                  <X className="h-3.5 w-3.5" />
-                </button>
-              )}
-            </div>
-            <button
-              type="button"
-              onClick={handleSearchSubmit}
-              disabled={searchingBan || !query.trim()}
-              className="inline-flex shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-lg bg-foreground px-4 py-2.5 text-sm font-medium text-background transition hover:opacity-90 disabled:opacity-50"
-            >
-              {searchingBan ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
-              ) : (
-                <MapPin className="h-4 w-4" />
-              )}
-              Localiser
-            </button>
-          </div>
-
-          {/* Liste de suggestions (communes locales + adresses BAN) */}
-          {dropdownOpen && query.trim().length > 0 && (
-            <div className="absolute left-0 right-0 z-20 mt-1.5 max-h-72 overflow-y-auto rounded-xl border border-border bg-popover shadow-lg">
-              {combinedSuggestions.length === 0 && !searchingBan ? (
-                <div className="px-4 py-3 text-xs text-muted-foreground">
-                  Aucun résultat en Guadeloupe pour « {query.trim()} ».
-                </div>
-              ) : (
-                <ul className="divide-y divide-border/60 py-1">
-                  {combinedSuggestions.map((item) => {
-                    const isSelected = selectedSet.has(item.communeSlug);
-                    return (
-                      <li key={item.id}>
-                        <button
-                          type="button"
-                          onClick={() => handlePickSuggestion(item)}
-                          className="flex w-full items-center justify-between gap-3 px-3.5 py-2.5 text-left text-sm transition hover:bg-muted/70"
-                        >
-                          <div className="min-w-0">
-                            <p className="truncate font-medium text-foreground">
-                              {item.label}
-                            </p>
-                            <p className="truncate text-xs text-muted-foreground">
-                              {item.subtitle}
-                            </p>
-                          </div>
-                          <span
-                            className={`shrink-0 text-xs font-medium ${
-                              isSelected ? "text-emerald" : "text-muted-foreground"
-                            }`}
-                          >
-                            {isSelected ? "Sélectionnée" : "+ Ajouter"}
-                          </span>
-                        </button>
-                      </li>
-                    );
-                  })}
-                  {searchingBan && (
-                    <li className="flex items-center gap-2 px-3.5 py-2 text-xs text-muted-foreground">
-                      <Loader2 className="h-3.5 w-3.5 animate-spin text-emerald" />
-                      Recherche d'adresses BAN (971)…
-                    </li>
-                  )}
-                </ul>
-              )}
-            </div>
-          )}
-        </div>
-
-        {/* Sélection directe par île / territoire */}
+        {/* Sélection rapide par île / territoire */}
         <div>
           <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
             <span className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
-              Sélection rapide par île
+              Sélection par île
             </span>
             <div className="flex items-center gap-3 text-xs">
               <button
@@ -451,17 +197,13 @@ export function ArtisanZoneEditor({
           </div>
         </div>
 
-        {/* Carte vectorielle interactive de la Guadeloupe */}
+        {/* Carte administrative interactive des 32 communes de Guadeloupe */}
         <GuadeloupeZoneMap
           selectedSlugs={selectedSet}
-          highlightedSlug={highlightedSlug}
-          locatedAddress={locatedAddress}
           onToggleCommune={handleToggleCommune}
-          onToggleIsland={handleToggleIsland}
-          onClearLocatedAddress={() => setLocatedAddress(null)}
         />
 
-        {/* Récapitulatif structuré des communes sélectionnées */}
+        {/* Récapitulatif des communes sélectionnées */}
         <div className="border-t border-border pt-4">
           {groupedSelection.length === 0 ? (
             <div className="rounded-lg border border-dashed border-border bg-muted/20 px-4 py-4 text-center text-sm text-muted-foreground">
